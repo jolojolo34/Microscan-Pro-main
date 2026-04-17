@@ -321,7 +321,8 @@ const App: React.FC = () => {
       const res = await fetch('/api/microscope/camera');
       const data = await res.json();
       if (data.ok) {
-        setCameraState(data as CameraControlState & { ok: true });
+        const { ok: _ok, error: _err, ...cam } = data;
+        setCameraState(cam as CameraControlState);
       } else {
         setCameraState(null);
         addLog(`CAMERA CTRL: Read failed — ${data.error}`);
@@ -874,10 +875,13 @@ const App: React.FC = () => {
                              : 'bg-cyan-500 text-slate-900 hover:bg-cyan-400 disabled:opacity-50 disabled:cursor-not-allowed'
                          }`}
                        >
-                         {cameraApplying && <Loader2 className="w-3 h-3 animate-spin" />}
-                         {cameraApplyResult === 'ok' && 'Applied ✓'}
-                         {cameraApplyResult === 'error' && 'Error ✗'}
-                         {!cameraApplying && cameraApplyResult === null && 'Apply'}
+                         {cameraApplying
+                           ? <Loader2 className="w-3 h-3 animate-spin" />
+                           : cameraApplyResult === 'ok'
+                           ? 'Applied ✓'
+                           : cameraApplyResult === 'error'
+                           ? 'Error ✗'
+                           : 'Apply'}
                        </button>
                      </>
                    )}
