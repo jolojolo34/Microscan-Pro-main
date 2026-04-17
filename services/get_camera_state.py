@@ -53,10 +53,14 @@ def main():
         return
 
     try:
+        t0 = time.time()
         scope = DNX64(dll_path)
-        log("DLL loaded")
-    except Exception as e:
+        log(f"DLL + signatures loaded in {time.time()-t0:.2f}s")
+    except OSError as e:
         emit({"ok": False, "error": f"Failed to load DNX64.dll: {e}"})
+        return
+    except Exception as e:
+        emit({"ok": False, "error": f"DLL init error: {e}"})
         return
 
     try:
@@ -65,22 +69,26 @@ def main():
         time.sleep(0.1)
 
         log("Init()...")
+        t0 = time.time()
         ok = scope.Init()
-        log(f"Init() = {ok}")
+        log(f"Init() returned {ok} in {time.time()-t0:.2f}s")
         if not ok:
             emit({"ok": False, "error": "Microscope not detected. Is it plugged in and not claimed by DinoCapture?"})
             return
 
+        log("calling GetAutoExposure(0)...")
         auto_exposure = int(scope.GetAutoExposure(0))
         log(f"GetAutoExposure = {auto_exposure}")
 
+        log("calling GetExposureValue(0)...")
         exposure = int(scope.GetExposureValue(0))
         log(f"GetExposureValue = {exposure}")
 
+        log("calling GetVideoProcAmp(9) [gain]...")
         gain = int(scope.GetVideoProcAmp(9))
         log(f"GetVideoProcAmp(9) [gain] = {gain}")
 
-        # Query gain range dynamically; index 9 = DirectShow Gain property
+        log("calling GetVideoProcAmpValueRange(9)...")
         _, gain_min, gain_max, _step, _default = scope.GetVideoProcAmpValueRange(9)
         log(f"Gain range: {gain_min}..{gain_max}")
 
