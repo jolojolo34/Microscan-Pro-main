@@ -347,8 +347,8 @@ const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           autoExposure: cameraState.autoExposure,
-          exposure: cameraState.exposure,
-          gain: cameraState.gain,
+          exposure: Math.max(cameraState.exposureMin, Math.min(cameraState.exposureMax, cameraState.exposure)),
+          gain: Math.max(cameraState.gainMin, Math.min(cameraState.gainMax, cameraState.gain)),
         }),
       });
       const data = await res.json();
@@ -777,7 +777,10 @@ const App: React.FC = () => {
 
                {/* Always-visible camera controls toggle */}
                <button
-                 onClick={() => setCameraControlsOpen(v => !v)}
+                 onClick={() => setCameraControlsOpen(v => {
+                   if (!v) setCameraState(null);
+                   return !v;
+                 })}
                  title="Camera Controls"
                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-black/60 backdrop-blur-md border border-white/10 rounded-full text-white hover:bg-slate-800 transition-all text-[10px] font-bold"
                >

@@ -95,6 +95,8 @@ def main():
             log(f"calling SetVideoProcAmp(9, {args.gain})  [gain]")
             scope.SetVideoProcAmp(9, args.gain)
 
+        # ok: true means the SDK calls were issued without exception.
+        # It does not confirm hardware state changed — there is no read-back.
         emit({"ok": True})
 
     except Exception as e:
