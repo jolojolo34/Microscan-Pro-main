@@ -1,1 +1,0 @@
-{"image_folder":"C:\\Users\\jonah\\Downloads\\Microscan-Pro-main\\Microscan-Pro-main\\temp_scans\\scan_1775768008454","z_step_mm":0.1,"method":"tenengrad","downscale":2,"pixel_resolution_um":3.1614583333333335,"preprocess":"clahe","first_hit_fraction":0.8,"support_radius_px":2,"support_fraction":0.5,"min_global_fraction":0.1,"high_is_earliest":false}

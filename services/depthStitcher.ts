@@ -119,7 +119,10 @@ export function serializeToBlob(
       const xStr = (gx * pixelSizeUm).toFixed(4);
       const gi = gy * globalW + gx;
       const w = wAccum[gi];
-      const zStr = w > 0 ? (zAccum[gi] / w).toFixed(4) : "NaN";
+      // Use -1 µm as sentinel for uncovered cells — no real depth pixel is negative,
+      // and Gwyddion chokes on literal "NaN". Mask in Gwyddion via Data Process →
+      // Mask → Mask by Threshold with upper bound < 0.
+      const zStr = w > 0 ? (zAccum[gi] / w).toFixed(4) : "-1.0000";
       chunk.push(`${xStr}\t${yStr}\t${zStr}\n`);
       if (chunk.length > 50000) {
         parts.push(chunk.join(""));

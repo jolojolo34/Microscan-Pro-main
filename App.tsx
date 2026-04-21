@@ -9,6 +9,7 @@ import JogController from './components/JogController';
 import StitchingView from './components/StitchingView';
 import StackingLab from './components/StackingLab';
 import DepthLab from './components/DepthLab';
+import DataProcessing from './components/DataProcessing';
 import ManualCapture from './components/ManualCapture';
 import MagnificationVerifier from './components/MagnificationVerifier';
 import { computeDepthMap } from './services/depthService';
@@ -39,7 +40,8 @@ import {
   Search,
   HelpCircle,
   Map,
-  FileUp
+  FileUp,
+  Sliders
 } from 'lucide-react';
 
 interface CameraControlState {
@@ -57,7 +59,9 @@ type QueueItem =
   | { type: 'CAPTURE'; label: string; r: number; c: number; z: number };
 
 const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'config' | 'jog' | 'manual' | 'verify' | 'gallery' | 'stitching' | 'stacking' | 'depth'>('config');
+  const [activeTab, setActiveTab] = useState<'config' | 'jog' | 'manual' | 'verify' | 'gallery' | 'stitching' | 'stacking' | 'depth' | 'processing'>('config');
+  const [filteredResults, setFilteredResults] = useState<Record<string, DepthResult>>({});
+  const [rotateFrames, setRotateFrames] = useState(false);
   const [showCamera, setShowCamera] = useState(true);
 
   // Continuously poll the microscope for its current AMR magnification.
@@ -245,6 +249,12 @@ const App: React.FC = () => {
   };
 
   const handleTriggerDepth = async (label: string, images: CapturedImage[], method: DepthMethod = 'laplacian', lastPeakFraction: number = 0.0) => {
+    setFilteredResults(prev => {
+      if (!(label in prev)) return prev;
+      const next = { ...prev };
+      delete next[label];
+      return next;
+    });
     setDepthResults(prev => ({
       ...prev,
       [label]: { label, dataUrl: "", depthValues: [], width: 0, height: 0, isProcessing: true, minZ: 0, maxZ: 0, method }
@@ -912,6 +922,7 @@ const App: React.FC = () => {
             { id: 'verify', label: 'Verify', icon: Ruler },
             { id: 'stacking', label: 'Stack', icon: Sparkles },
             { id: 'depth', label: 'Depth', icon: Map },
+            { id: 'processing', label: 'Process', icon: Sliders },
             { id: 'stitching', label: 'Stitch', icon: Combine },
             { id: 'gallery', label: 'Gallery', icon: ImageIcon }
           ].map(tab => (
@@ -1160,13 +1171,25 @@ const App: React.FC = () => {
         )}
         {activeTab === 'stacking' && <StackingLab results={stackedResults} capturedImages={groupedCapturedImages} />}
         {activeTab === 'depth' && (
-          <DepthLab 
-            results={depthResults} 
-            capturedImages={groupedCapturedImages} 
-            onTriggerDepth={handleTriggerDepth} 
+          <DepthLab
+            results={depthResults}
+            capturedImages={groupedCapturedImages}
+            onTriggerDepth={handleTriggerDepth}
             onClearDepth={handleClearDepth}
-            grid={grid} 
-            settings={settings} 
+            grid={grid}
+            settings={settings}
+            rotateFrames={rotateFrames}
+            setRotateFrames={setRotateFrames}
+          />
+        )}
+        {activeTab === 'processing' && (
+          <DataProcessing
+            results={depthResults}
+            filteredResults={filteredResults}
+            setFilteredResults={setFilteredResults}
+            grid={grid}
+            settings={settings}
+            rotateFrames={rotateFrames}
           />
         )}
         {activeTab === 'stitching' && <StitchingView images={capturedImages} stackedResults={stackedResults} grid={grid} settings={settings} />}

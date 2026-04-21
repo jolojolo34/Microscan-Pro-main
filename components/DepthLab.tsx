@@ -14,6 +14,8 @@ interface Props {
   onClearDepth: (label: string) => void;
   grid: GridDimensions;
   settings: ScanSettings;
+  rotateFrames: boolean;
+  setRotateFrames: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 const LAST_PEAK_PRESETS = [
@@ -22,11 +24,10 @@ const LAST_PEAK_PRESETS = [
   { label: 'Crater', value: 0.40 },
 ] as const;
 
-const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, onClearDepth, grid, settings }) => {
+const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, onClearDepth, grid, settings, rotateFrames, setRotateFrames }) => {
   const sortedLabels = Object.keys(capturedImages).sort();
   const [selectedMethod, setSelectedMethod] = useState<DepthMethod>('laplacian');
   const [lastPeakFraction, setLastPeakFraction] = useState<number>(0.0);
-  const [rotateFrames, setRotateFrames] = useState(false);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
 
@@ -104,7 +105,22 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   };
 
   const handleDownloadStitchedXYZ = async () => {
-    // Implemented in Task 6
+    if (isStitchingXYZ) return;
+    setIsStitchingXYZ(true);
+    try {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      const blob = stitchDepthToXYZ(results, grid, settings, rotateFrames);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Depth_Stitched_${Date.now()}.xyz`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 100);
+    } catch (err) {
+      console.error("Stitched XYZ export failed:", err);
+    } finally {
+      setIsStitchingXYZ(false);
+    }
   };
 
   const handleDownloadAllDepths = async () => {
