@@ -10,15 +10,22 @@ import { stitchDepthToXYZ } from '../services/depthStitcher';
 interface Props {
   results: Record<string, DepthResult>;
   capturedImages: Record<string, CapturedImage[]>;
-  onTriggerDepth: (label: string, images: CapturedImage[], method: DepthMethod) => Promise<void>;
+  onTriggerDepth: (label: string, images: CapturedImage[], method: DepthMethod, lastPeakFraction: number) => Promise<void>;
   onClearDepth: (label: string) => void;
   grid: GridDimensions;
   settings: ScanSettings;
 }
 
+const LAST_PEAK_PRESETS = [
+  { label: 'OFF', value: 0.0 },
+  { label: 'Convex', value: 0.12 },
+  { label: 'Crater', value: 0.40 },
+] as const;
+
 const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, onClearDepth, grid, settings }) => {
   const sortedLabels = Object.keys(capturedImages).sort();
   const [selectedMethod, setSelectedMethod] = useState<DepthMethod>('laplacian');
+  const [lastPeakFraction, setLastPeakFraction] = useState<number>(0.0);
   const [rotateFrames, setRotateFrames] = useState(false);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
@@ -26,7 +33,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   const handleAnalyzeAll = async () => {
     const labels = sortedLabels.filter(l => !results[l] || !results[l].dataUrl);
     for (const label of labels) {
-      await onTriggerDepth(label, capturedImages[label], selectedMethod);
+      await onTriggerDepth(label, capturedImages[label], selectedMethod, lastPeakFraction);
     }
   };
 
@@ -172,7 +179,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex flex-col gap-1">
             <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Focus Metric</label>
-            <select 
+            <select
               value={selectedMethod}
               onChange={(e) => setSelectedMethod(e.target.value as DepthMethod)}
               className="bg-slate-900 border border-slate-800 text-white text-xs font-bold rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-cyan-500/50 outline-none transition-all"
@@ -180,8 +187,44 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
               <option value="laplacian">Modified Laplacian</option>
               <option value="tenengrad">Tenengrad (Sobel)</option>
               <option value="wav1">WAV1 (Wavelet Sum)</option>
+              <option value="tenengrad_last_peak">Tenengrad — Last Peak</option>
             </select>
           </div>
+
+          {selectedMethod === 'tenengrad_last_peak' && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between ml-1">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Late-Peak Sensitivity
+                </label>
+                <span className={`text-[10px] font-black uppercase tracking-widest ${lastPeakFraction === 0 ? 'text-rose-400' : 'text-cyan-400'}`}>
+                  {lastPeakFraction === 0 ? 'OFF' : lastPeakFraction.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0} max={0.5} step={0.01}
+                value={lastPeakFraction}
+                onChange={(e) => setLastPeakFraction(parseFloat(e.target.value))}
+                className="w-full accent-cyan-500"
+              />
+              <div className="flex gap-1.5">
+                {LAST_PEAK_PRESETS.map(p => (
+                  <button
+                    key={p.label}
+                    onClick={() => setLastPeakFraction(p.value)}
+                    className={`flex-1 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border transition-all ${
+                      lastPeakFraction === p.value
+                        ? 'bg-cyan-500 text-slate-900 border-cyan-400'
+                        : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           
           <div className="flex gap-2 mt-auto">
             <button 
@@ -258,8 +301,8 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                         <CheckCircle className="w-3 h-3" /> {result.method.toUpperCase()}
                      </div>
                    ) : (
-                     <button 
-                       onClick={() => onTriggerDepth(label, images, selectedMethod)}
+                     <button
+                       onClick={() => onTriggerDepth(label, images, selectedMethod, lastPeakFraction)}
                        className="px-3 py-1 bg-cyan-500 text-slate-900 rounded-full text-[9px] font-black uppercase border border-cyan-500/20 flex items-center gap-2 hover:bg-cyan-400 transition-all"
                      >
                         <Play className="w-3 h-3 fill-current" /> Analyze

@@ -244,7 +244,7 @@ const App: React.FC = () => {
     }));
   };
 
-  const handleTriggerDepth = async (label: string, images: CapturedImage[], method: DepthMethod = 'laplacian') => {
+  const handleTriggerDepth = async (label: string, images: CapturedImage[], method: DepthMethod = 'laplacian', lastPeakFraction: number = 0.0) => {
     setDepthResults(prev => ({
       ...prev,
       [label]: { label, dataUrl: "", depthValues: [], width: 0, height: 0, isProcessing: true, minZ: 0, maxZ: 0, method }
@@ -254,11 +254,12 @@ const App: React.FC = () => {
     try {
       const downscaleFactor = (settings.depthDownscale && videoDimensions.width > 2000) ? 2.0 : 1.0;
       const result = await computeDepthMap(
-        images, 
-        method, 
-        downscaleFactor, 
+        images,
+        method,
+        downscaleFactor,
         settings.zStepMicrons,
-        pixelResolution
+        pixelResolution,
+        lastPeakFraction,
       );
       setDepthResults(prev => ({
         ...prev,

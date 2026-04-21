@@ -239,6 +239,50 @@ def gaussian_fit_per_pixel_fast(
     return mu_map, sigma_map, fpeak_map
 
 
+def find_last_peak_depth(fm_stack, depths, last_peak_fraction=0.15, z_smooth_sigma=1.5):
+    """
+    For each pixel, find the last local maximum in the focus curve that exceeds
+    last_peak_fraction * per-pixel-max. Prefers later peaks over earlier ones,
+    which corrects specular glints on convex surfaces that create false early peaks.
+    Falls back to argmax for pixels with no qualifying peak.
+
+    last_peak_fraction: aggressiveness — lower = more willing to pick a late weak peak.
+        0.10-0.15 → convex surfaces (very aggressive)
+        0.40-0.50 → craters/concave (conservative)
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    N, H, W = fm_stack.shape
+
+    # Smooth along Z to suppress single-frame noise before peak detection
+    if z_smooth_sigma > 0:
+        fm_smooth = gaussian_filter1d(fm_stack, sigma=z_smooth_sigma, axis=0)
+    else:
+        fm_smooth = fm_stack.copy()
+
+    # Local maxima: frame i is local max if strictly greater than both neighbors
+    pad = np.pad(fm_smooth, ((1, 1), (0, 0), (0, 0)), mode='edge')
+    is_local_max = (fm_smooth > pad[:-2]) & (fm_smooth > pad[2:])  # (N, H, W)
+
+    # Threshold: candidate peaks must exceed fraction of per-pixel maximum
+    fmax = np.max(fm_smooth, axis=0)  # (H, W)
+    threshold_mask = fm_smooth >= (last_peak_fraction * fmax[None, :, :])  # (N, H, W)
+
+    candidate = is_local_max & threshold_mask  # (N, H, W)
+
+    # Last candidate per pixel: flip Z axis, argmax finds first True → convert back
+    candidate_flipped = candidate[::-1]  # (N, H, W)
+    last_idx_flipped = np.argmax(candidate_flipped, axis=0)  # (H, W)
+    last_idx = (N - 1) - last_idx_flipped  # (H, W)
+
+    # Pixels with no qualifying peak fall back to argmax of smoothed curve
+    has_candidate = np.any(candidate, axis=0)  # (H, W)
+    fallback_idx = np.argmax(fm_smooth, axis=0)  # (H, W)
+    k_last = np.where(has_candidate, last_idx, fallback_idx).astype(np.int32)
+
+    return depths[k_last], k_last
+
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -263,7 +307,8 @@ def compute_topomap_with_datum(
     support_fraction=0.8,
     min_global_fraction=0.2,
     high_is_earliest=False, # Flipped by default
-    depths=None
+    depths=None,
+    last_peak_fraction=0.0,
 ):
     if not image_files:
         raise ValueError("No images found in the folder.")
@@ -284,7 +329,7 @@ def compute_topomap_with_datum(
     
     if method == 'wavelet' or method == 'wav1':
         fm_func = fm_wavelet
-    elif method == 'tenengrad':
+    elif method == 'tenengrad' or method == 'tenengrad_last_peak':
         fm_func = fm_tenengrad
     else:
         fm_func = fm_laplacian
@@ -310,15 +355,37 @@ def compute_topomap_with_datum(
 
     fmax = np.max(fm_stack, axis=0)
     k_max = np.argmax(fm_stack, axis=0)
-    
+
     log(f"Focus Map Stats: Min={np.min(fmax):.4f}, Max={np.max(fmax):.4f}, Mean={np.mean(fmax):.4f}, Median={np.median(fmax):.4f}")
 
+    d_min = float(np.min(depths))
+    d_max = float(np.max(depths))
+
+    # ---- Last-peak mode (specular-glint correction for convex surfaces) ----
+    use_last_peak = (method == 'tenengrad_last_peak') and (float(last_peak_fraction) > 0.0)
+    if use_last_peak:
+        log(f"Last-peak mode: fraction={last_peak_fraction:.3f}")
+        mu_raw, k_last = find_last_peak_depth(
+            fm_stack, depths,
+            last_peak_fraction=float(last_peak_fraction),
+            z_smooth_sigma=1.5,
+        )
+        height = np.full((h, w), np.nan, dtype=np.float32)
+        if high_is_earliest:
+            height = (d_max - mu_raw).astype(np.float32)
+        else:
+            height = (mu_raw - d_min).astype(np.float32)
+        mu_map = mu_raw
+        fpeak_map = fmax
+        return height, mu_map, fpeak_map, fmax, k_last
+
+    # ---- Standard Gaussian-fit mode ----
     # Relaxed eligibility: use a lower percentile for the threshold
-    global_thresh_base = float(np.percentile(fmax, 2)) # Even lower percentile
+    global_thresh_base = float(np.percentile(fmax, 2))
     global_median = float(np.median(fmax))
     eligibility_thresh = max(global_median * float(min_global_fraction), global_thresh_base, 1e-12)
     log(f"Eligibility Threshold: {eligibility_thresh:.6f}")
-    
+
     base_eligible = (fmax >= eligibility_thresh)
     log(f"Base Eligible Pixels: {np.sum(base_eligible)} / {h*w}")
 
@@ -329,8 +396,7 @@ def compute_topomap_with_datum(
         ker,
         borderType=cv2.BORDER_REPLICATE
     )
-    # Relaxed support requirement
-    eligible = base_eligible & (support >= float(support_fraction * 0.2)) # Even more relaxed
+    eligible = base_eligible & (support >= float(support_fraction * 0.2))
     log(f"Final Eligible Pixels: {np.sum(eligible)} / {h*w}")
 
     mu_map, sigma_map, fpeak_map = gaussian_fit_per_pixel_fast(
@@ -345,8 +411,6 @@ def compute_topomap_with_datum(
     height = np.full((h, w), np.nan, dtype=np.float32)
     valid = np.isfinite(mu_map)
     if np.any(valid):
-        d_min = float(np.min(depths))
-        d_max = float(np.max(depths))
         if high_is_earliest:
             height[valid] = d_max - mu_map[valid]
         else:
@@ -381,11 +445,12 @@ def main():
         support_fraction = config.get('support_fraction', 0.8)
         min_global_fraction = config.get('min_global_fraction', 0.2)
         high_is_earliest = config.get('high_is_earliest', False)
+        last_peak_fraction = config.get('last_peak_fraction', 0.0)
 
         image_files = list_images(image_folder)
         log(f"Found {len(image_files)} images in {image_folder}")
-        
-        log(f"Computing topography using {method}...")
+
+        log(f"Computing topography using {method} (last_peak_fraction={last_peak_fraction})...")
         height, mu, fpeak, fmax, k_max = compute_topomap_with_datum(
             image_files,
             z_step_mm=z_step_mm,
@@ -397,7 +462,8 @@ def main():
             support_radius_px=support_radius_px,
             support_fraction=support_fraction,
             min_global_fraction=min_global_fraction,
-            high_is_earliest=high_is_earliest
+            high_is_earliest=high_is_earliest,
+            last_peak_fraction=last_peak_fraction,
         )
         log("Topography computation complete.")
 
