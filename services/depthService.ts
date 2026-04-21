@@ -133,11 +133,12 @@ export interface DepthMapResult {
 }
 
 export const computeDepthMap = async (
-  images: CapturedImage[], 
+  images: CapturedImage[],
   method: DepthMethod = 'laplacian',
   downscaleFactor: number = 1.0,
   zStepMicrons: number = 100,
-  pixelResolutionUm: number = 1.0
+  pixelResolutionUm: number = 1.0,
+  lastPeakFraction: number = 0.0,
 ): Promise<DepthMapResult> => {
   if (images.length < 3) throw new Error("Need at least 3 images for Gaussian fit");
 
@@ -157,7 +158,8 @@ export const computeDepthMap = async (
         zStepMicrons,
         downscale: downscaleFactor,
         pixelResolutionUm,
-        xyCalibration: 1.0
+        xyCalibration: 1.0,
+        lastPeakFraction,
       }
     }),
   });

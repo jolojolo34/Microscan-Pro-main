@@ -42,7 +42,7 @@ export interface StackResult {
   sliceCount: number;
 }
 
-export type DepthMethod = 'laplacian' | 'tenengrad' | 'wav1';
+export type DepthMethod = 'laplacian' | 'tenengrad' | 'wav1' | 'tenengrad_last_peak';
 
 export interface DepthResult {
   label: string;
