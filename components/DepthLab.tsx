@@ -10,7 +10,7 @@ import { stitchDepthToXYZ } from '../services/depthStitcher';
 interface Props {
   results: Record<string, DepthResult>;
   capturedImages: Record<string, CapturedImage[]>;
-  onTriggerDepth: (label: string, images: CapturedImage[], method: DepthMethod, lastPeakFraction: number) => Promise<void>;
+  onTriggerDepth: (label: string, images: CapturedImage[], method: DepthMethod, lastPeakFraction: number, bimodalThreshold: number) => Promise<void>;
   onClearDepth: (label: string) => void;
   grid: GridDimensions;
   settings: ScanSettings;
@@ -28,13 +28,14 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   const sortedLabels = Object.keys(capturedImages).sort();
   const [selectedMethod, setSelectedMethod] = useState<DepthMethod>('laplacian');
   const [lastPeakFraction, setLastPeakFraction] = useState<number>(0.0);
+  const [bimodalThreshold, setBimodalThreshold] = useState<number>(0.3);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
 
   const handleAnalyzeAll = async () => {
     const labels = sortedLabels.filter(l => !results[l] || !results[l].dataUrl);
     for (const label of labels) {
-      await onTriggerDepth(label, capturedImages[label], selectedMethod, lastPeakFraction);
+      await onTriggerDepth(label, capturedImages[label], selectedMethod, lastPeakFraction, bimodalThreshold);
     }
   };
 
@@ -204,6 +205,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
               <option value="tenengrad">Tenengrad (Sobel)</option>
               <option value="wav1">WAV1 (Wavelet Sum)</option>
               <option value="tenengrad_last_peak">Tenengrad — Last Peak</option>
+              <option value="tenengrad_adaptive">Tenengrad — Adaptive</option>
             </select>
           </div>
 
@@ -241,7 +243,43 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
               </div>
             </div>
           )}
-          
+
+          {selectedMethod === 'tenengrad_adaptive' && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between ml-1">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Bimodal Threshold
+                </label>
+                <span className="text-[10px] font-black text-violet-400 uppercase tracking-widest">
+                  {bimodalThreshold.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.05} max={0.7} step={0.01}
+                value={bimodalThreshold}
+                onChange={(e) => setBimodalThreshold(parseFloat(e.target.value))}
+                className="w-full accent-violet-500"
+              />
+              <div className="flex gap-1.5">
+                {([{ label: 'Sensitive', value: 0.15 }, { label: 'Balanced', value: 0.30 }, { label: 'Strict', value: 0.50 }] as const).map(p => (
+                  <button
+                    key={p.label}
+                    onClick={() => setBimodalThreshold(p.value)}
+                    className={`flex-1 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border transition-all ${
+                      bimodalThreshold === p.value
+                        ? 'bg-violet-500 text-white border-violet-400'
+                        : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[9px] text-slate-600 ml-1">Lower = more pixels corrected for specular glints</p>
+            </div>
+          )}
+
           <div className="flex gap-2 mt-auto">
             <button 
               onClick={handleAnalyzeAll}
@@ -318,7 +356,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                      </div>
                    ) : (
                      <button
-                       onClick={() => onTriggerDepth(label, images, selectedMethod, lastPeakFraction)}
+                       onClick={() => onTriggerDepth(label, images, selectedMethod, lastPeakFraction, bimodalThreshold)}
                        className="px-3 py-1 bg-cyan-500 text-slate-900 rounded-full text-[9px] font-black uppercase border border-cyan-500/20 flex items-center gap-2 hover:bg-cyan-400 transition-all"
                      >
                         <Play className="w-3 h-3 fill-current" /> Analyze

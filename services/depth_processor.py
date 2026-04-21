@@ -283,6 +283,62 @@ def find_last_peak_depth(fm_stack, depths, last_peak_fraction=0.15, z_smooth_sig
     return depths[k_last], k_last
 
 
+def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=1.5):
+    """
+    Per-pixel adaptive mode: detects whether the focus curve is bimodal (specular
+    glint followed by real focus peak). Bimodal pixels use last-peak selection;
+    unimodal pixels use standard argmax.
+
+    bimodal_threshold: fraction of first-peak height the second peak must reach
+        to trigger last-peak mode. 0.25-0.35 is a good starting range.
+        Lower → more pixels switch to last-peak (more aggressive glint correction).
+        Higher → fewer pixels switch (only clear bimodal curves corrected).
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    N, H, W = fm_stack.shape
+
+    if z_smooth_sigma > 0:
+        fm_smooth = gaussian_filter1d(fm_stack, sigma=z_smooth_sigma, axis=0)
+    else:
+        fm_smooth = fm_stack.copy()
+
+    # Global argmax and its value per pixel
+    k_first = np.argmax(fm_smooth, axis=0)          # (H, W)
+    f_first = np.max(fm_smooth, axis=0)              # (H, W)
+
+    # Local maxima along Z
+    pad = np.pad(fm_smooth, ((1, 1), (0, 0), (0, 0)), mode='edge')
+    is_local_max = (fm_smooth > pad[:-2]) & (fm_smooth > pad[2:])  # (N, H, W)
+
+    # Mask frames that come AFTER the global argmax
+    frame_idx = np.arange(N, dtype=np.int32)[:, None, None]        # (N, 1, 1)
+    after_first = frame_idx > k_first[None, :, :]                   # (N, H, W)
+
+    # Best peak value strictly after global argmax
+    f_after = np.where(is_local_max & after_first, fm_smooth, 0.0)
+    f_second = np.max(f_after, axis=0)                              # (H, W)
+
+    # Bimodal: a significant peak exists after the global max
+    is_bimodal = f_second >= (bimodal_threshold * f_first)          # (H, W)
+
+    # For bimodal pixels: find last local max above threshold (same as find_last_peak_depth)
+    threshold_mask = fm_smooth >= (bimodal_threshold * f_first[None, :, :])
+    all_candidates = is_local_max & threshold_mask                  # (N, H, W)
+    cand_flipped = all_candidates[::-1]
+    last_idx_flipped = np.argmax(cand_flipped, axis=0)
+    k_last = ((N - 1) - last_idx_flipped).astype(np.int32)
+    has_candidate = np.any(all_candidates, axis=0)
+    k_last = np.where(has_candidate, k_last, k_first).astype(np.int32)
+
+    # Combine: bimodal → last peak, unimodal → global argmax
+    k_result = np.where(is_bimodal, k_last, k_first).astype(np.int32)
+
+    log(f"Adaptive: {np.sum(is_bimodal)} / {H*W} pixels ({100*np.mean(is_bimodal):.1f}%) switched to last-peak mode")
+
+    return depths[k_result], k_result
+
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -309,6 +365,7 @@ def compute_topomap_with_datum(
     high_is_earliest=False, # Flipped by default
     depths=None,
     last_peak_fraction=0.0,
+    bimodal_threshold=0.3,
 ):
     if not image_files:
         raise ValueError("No images found in the folder.")
@@ -329,7 +386,7 @@ def compute_topomap_with_datum(
     
     if method == 'wavelet' or method == 'wav1':
         fm_func = fm_wavelet
-    elif method == 'tenengrad' or method == 'tenengrad_last_peak':
+    elif method in ('tenengrad', 'tenengrad_last_peak', 'tenengrad_adaptive'):
         fm_func = fm_tenengrad
     else:
         fm_func = fm_laplacian
@@ -370,14 +427,23 @@ def compute_topomap_with_datum(
             last_peak_fraction=float(last_peak_fraction),
             z_smooth_sigma=1.5,
         )
-        height = np.full((h, w), np.nan, dtype=np.float32)
-        if high_is_earliest:
-            height = (d_max - mu_raw).astype(np.float32)
-        else:
-            height = (mu_raw - d_min).astype(np.float32)
+        height = (d_max - mu_raw) if high_is_earliest else (mu_raw - d_min)
         mu_map = mu_raw
         fpeak_map = fmax
-        return height, mu_map, fpeak_map, fmax, k_last
+        return height.astype(np.float32), mu_map, fpeak_map, fmax, k_last
+
+    # ---- Adaptive mode (per-pixel bimodality detection) ----
+    if method == 'tenengrad_adaptive':
+        log(f"Adaptive mode: bimodal_threshold={bimodal_threshold:.3f}")
+        mu_raw, k_result = adaptive_peak_depth(
+            fm_stack, depths,
+            bimodal_threshold=float(bimodal_threshold),
+            z_smooth_sigma=1.5,
+        )
+        height = (d_max - mu_raw) if high_is_earliest else (mu_raw - d_min)
+        mu_map = mu_raw
+        fpeak_map = fmax
+        return height.astype(np.float32), mu_map, fpeak_map, fmax, k_result
 
     # ---- Standard Gaussian-fit mode ----
     # Relaxed eligibility: use a lower percentile for the threshold
@@ -446,11 +512,12 @@ def main():
         min_global_fraction = config.get('min_global_fraction', 0.2)
         high_is_earliest = config.get('high_is_earliest', False)
         last_peak_fraction = config.get('last_peak_fraction', 0.0)
+        bimodal_threshold = config.get('bimodal_threshold', 0.3)
 
         image_files = list_images(image_folder)
         log(f"Found {len(image_files)} images in {image_folder}")
 
-        log(f"Computing topography using {method} (last_peak_fraction={last_peak_fraction})...")
+        log(f"Computing topography using {method} (last_peak_fraction={last_peak_fraction}, bimodal_threshold={bimodal_threshold})...")
         height, mu, fpeak, fmax, k_max = compute_topomap_with_datum(
             image_files,
             z_step_mm=z_step_mm,
@@ -464,6 +531,7 @@ def main():
             min_global_fraction=min_global_fraction,
             high_is_earliest=high_is_earliest,
             last_peak_fraction=last_peak_fraction,
+            bimodal_threshold=bimodal_threshold,
         )
         log("Topography computation complete.")
 

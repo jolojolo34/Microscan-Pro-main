@@ -139,6 +139,7 @@ export const computeDepthMap = async (
   zStepMicrons: number = 100,
   pixelResolutionUm: number = 1.0,
   lastPeakFraction: number = 0.0,
+  bimodalThreshold: number = 0.3,
 ): Promise<DepthMapResult> => {
   if (images.length < 3) throw new Error("Need at least 3 images for Gaussian fit");
 
@@ -160,6 +161,7 @@ export const computeDepthMap = async (
         pixelResolutionUm,
         xyCalibration: 1.0,
         lastPeakFraction,
+        bimodalThreshold,
       }
     }),
   });
