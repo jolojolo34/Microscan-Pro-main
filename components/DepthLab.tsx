@@ -351,8 +351,17 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                         <RefreshCw className="w-3 h-3 animate-spin" /> Computing
                      </div>
                    ) : result?.dataUrl ? (
-                     <div className="px-3 py-1 bg-emerald-500/10 text-emerald-400 rounded-full text-[9px] font-black uppercase border border-emerald-500/20 flex items-center gap-2">
-                        <CheckCircle className="w-3 h-3" /> {result.method.toUpperCase()}
+                     <div className="flex items-center gap-2">
+                       <div className="px-3 py-1 bg-emerald-500/10 text-emerald-400 rounded-full text-[9px] font-black uppercase border border-emerald-500/20 flex items-center gap-2">
+                         <CheckCircle className="w-3 h-3" /> {result.method.toUpperCase()}
+                       </div>
+                       <button
+                         onClick={() => onClearDepth(label)}
+                         title="Clear result to re-analyze"
+                         className="p-1.5 bg-rose-500/10 text-rose-400 rounded-lg hover:bg-rose-500 hover:text-white transition-all border border-rose-500/20"
+                       >
+                         <Trash2 className="w-3 h-3" />
+                       </button>
                      </div>
                    ) : (
                      <button
@@ -390,14 +399,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                    
                    {result?.dataUrl && (
                      <div className="absolute bottom-3 right-3 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button 
-                          onClick={() => onClearDepth(label)}
-                          className="p-3 bg-rose-500/20 text-rose-500 rounded-xl hover:bg-rose-500 hover:text-white transition-all shadow-xl border border-rose-500/20"
-                          title="Clear Result"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                        <button 
+                        <button
                           onClick={() => handleDownloadCSV(label)}
                           className="p-3 bg-slate-800 text-cyan-400 rounded-xl hover:bg-slate-700 transition-all shadow-xl border border-white/10"
                           title="Download CSV Data"
