@@ -20,6 +20,7 @@ interface Props {
     bimodalMinProminence: number,
     bimodalMinSeparation: number,
     bimodalMinDynamicRange: number,
+    zSmoothSigma: number,
   ) => Promise<void>;
   onClearDepth: (label: string) => void;
   grid: GridDimensions;
@@ -43,6 +44,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   const [bimodalMinProminence, setBimodalMinProminence] = useState<number>(0.0);
   const [bimodalMinSeparation, setBimodalMinSeparation] = useState<number>(0);
   const [bimodalMinDynamicRange, setBimodalMinDynamicRange] = useState<number>(1.0);
+  const [zSmoothSigma, setZSmoothSigma] = useState<number>(1.5);
   const [showAdvancedGates, setShowAdvancedGates] = useState<boolean>(false);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
@@ -60,6 +62,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
         bimodalMinProminence,
         bimodalMinSeparation,
         bimodalMinDynamicRange,
+        zSmoothSigma,
       );
     }
   };
@@ -305,6 +308,23 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
 
               <div className="flex items-center justify-between ml-1 mt-2">
                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Z Curve Smoothing
+                </label>
+                <span className="text-[10px] font-black text-violet-400 uppercase tracking-widest">
+                  σ {zSmoothSigma.toFixed(1)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.5} max={5.0} step={0.5}
+                value={zSmoothSigma}
+                onChange={(e) => setZSmoothSigma(parseFloat(e.target.value))}
+                className="w-full accent-violet-500"
+              />
+              <p className="text-[9px] text-slate-600 ml-1">Gaussian σ on focus curves before peak detection — higher kills noise bumps, blurs Z accuracy</p>
+
+              <div className="flex items-center justify-between ml-1 mt-2">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
                   Spatial Cleanup
                 </label>
                 <span className="text-[10px] font-black text-violet-400 uppercase tracking-widest">
@@ -517,6 +537,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                          bimodalMinProminence,
                          bimodalMinSeparation,
                          bimodalMinDynamicRange,
+                         zSmoothSigma,
                        )}
                        className="px-3 py-1 bg-cyan-500 text-slate-900 rounded-full text-[9px] font-black uppercase border border-cyan-500/20 flex items-center gap-2 hover:bg-cyan-400 transition-all"
                      >

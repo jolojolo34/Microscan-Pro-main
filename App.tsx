@@ -258,6 +258,7 @@ const App: React.FC = () => {
     bimodalMinProminence: number = 0.0,
     bimodalMinSeparation: number = 0,
     bimodalMinDynamicRange: number = 1.0,
+    zSmoothSigma: number = 1.5,
   ) => {
     setFilteredResults(prev => {
       if (!(label in prev)) return prev;
@@ -285,6 +286,7 @@ const App: React.FC = () => {
         bimodalMinProminence,
         bimodalMinSeparation,
         bimodalMinDynamicRange,
+        zSmoothSigma,
       );
       setDepthResults(prev => ({
         ...prev,

@@ -443,6 +443,7 @@ def compute_topomap_with_datum(
     bimodal_min_prominence=0.0,
     bimodal_min_separation=0,
     bimodal_min_dynamic_range=1.0,
+    z_smooth_sigma=1.5,
 ):
     if not image_files:
         raise ValueError("No images found in the folder.")
@@ -502,7 +503,7 @@ def compute_topomap_with_datum(
         mu_raw, k_last = find_last_peak_depth(
             fm_stack, depths,
             last_peak_fraction=float(last_peak_fraction),
-            z_smooth_sigma=1.5,
+            z_smooth_sigma=float(z_smooth_sigma),
         )
         height = (d_max - mu_raw) if high_is_earliest else (mu_raw - d_min)
         mu_map = mu_raw
@@ -513,13 +514,14 @@ def compute_topomap_with_datum(
     if method == 'tenengrad_adaptive':
         log(f"Adaptive mode: bimodal_threshold={bimodal_threshold:.3f}, "
             f"spatial_radius={bimodal_spatial_radius}, "
+            f"z_smooth_sigma={z_smooth_sigma:.2f}, "
             f"min_prominence={bimodal_min_prominence:.3f}, "
             f"min_separation={bimodal_min_separation}, "
             f"min_dynamic_range={bimodal_min_dynamic_range:.2f}")
         mu_raw, k_result = adaptive_peak_depth(
             fm_stack, depths,
             bimodal_threshold=float(bimodal_threshold),
-            z_smooth_sigma=1.5,
+            z_smooth_sigma=float(z_smooth_sigma),
             bimodal_spatial_radius=int(bimodal_spatial_radius),
             bimodal_min_prominence=float(bimodal_min_prominence),
             bimodal_min_separation=int(bimodal_min_separation),
@@ -602,6 +604,7 @@ def main():
         bimodal_min_prominence = config.get('bimodal_min_prominence', 0.0)
         bimodal_min_separation = config.get('bimodal_min_separation', 0)
         bimodal_min_dynamic_range = config.get('bimodal_min_dynamic_range', 1.0)
+        z_smooth_sigma = config.get('z_smooth_sigma', 1.5)
 
         image_files = list_images(image_folder)
         log(f"Found {len(image_files)} images in {image_folder}")
@@ -625,6 +628,7 @@ def main():
             bimodal_min_prominence=bimodal_min_prominence,
             bimodal_min_separation=bimodal_min_separation,
             bimodal_min_dynamic_range=bimodal_min_dynamic_range,
+            z_smooth_sigma=z_smooth_sigma,
         )
         log("Topography computation complete.")
 
