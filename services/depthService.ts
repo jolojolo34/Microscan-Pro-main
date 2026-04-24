@@ -141,6 +141,9 @@ export const computeDepthMap = async (
   lastPeakFraction: number = 0.0,
   bimodalThreshold: number = 0.3,
   bimodalSpatialRadius: number = 0,
+  bimodalMinProminence: number = 0.0,
+  bimodalMinSeparation: number = 0,
+  bimodalMinDynamicRange: number = 1.0,
 ): Promise<DepthMapResult> => {
   if (images.length < 3) throw new Error("Need at least 3 images for Gaussian fit");
 
@@ -164,6 +167,9 @@ export const computeDepthMap = async (
         lastPeakFraction,
         bimodalThreshold,
         bimodalSpatialRadius,
+        bimodalMinProminence,
+        bimodalMinSeparation,
+        bimodalMinDynamicRange,
       }
     }),
   });
