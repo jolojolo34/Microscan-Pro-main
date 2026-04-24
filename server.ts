@@ -282,6 +282,9 @@ async function startServer() {
         last_peak_fraction: settings.lastPeakFraction ?? 0.0,
         bimodal_threshold: settings.bimodalThreshold ?? 0.3,
         bimodal_spatial_radius: settings.bimodalSpatialRadius ?? 0,
+        bimodal_min_prominence: settings.bimodalMinProminence ?? 0.0,
+        bimodal_min_separation: settings.bimodalMinSeparation ?? 0,
+        bimodal_min_dynamic_range: settings.bimodalMinDynamicRange ?? 1.0,
       };
 
       console.log(`[DEPTH] Starting depth computation for ${images.length} images using ${config.method}. Pixel Res: ${config.pixel_resolution_um.toFixed(3)} um/px`);
