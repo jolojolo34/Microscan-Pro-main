@@ -284,7 +284,10 @@ def find_last_peak_depth(fm_stack, depths, last_peak_fraction=0.15, z_smooth_sig
 
 
 def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=1.5,
-                         bimodal_spatial_radius=0):
+                         bimodal_spatial_radius=0,
+                         bimodal_min_prominence=0.0,
+                         bimodal_min_separation=0,
+                         bimodal_min_dynamic_range=1.0):
     """
     Per-pixel adaptive mode: detects whether the focus curve is bimodal (specular
     glint followed by real focus peak). Bimodal pixels use last-peak selection;
@@ -292,14 +295,23 @@ def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=
 
     bimodal_threshold: fraction of first-peak height the second peak must reach
         to trigger last-peak mode. 0.25-0.35 is a good starting range.
-        Lower → more pixels switch to last-peak (more aggressive glint correction).
-        Higher → fewer pixels switch (only clear bimodal curves corrected).
 
     bimodal_spatial_radius: radius (px) for morphological open on the bimodality
-        mask. 0 disables (pure per-pixel). 1 → 3×3, 2 → 5×5. Spatial cleanup
-        removes isolated bimodal pixels (noise-triggered false positives) and
-        fills small holes inside coherent bimodal regions (e.g. the ridge/dome
-        top where glint genuinely dominates).
+        mask. 0 disables (pure per-pixel). 1 -> 3x3, 2 -> 5x5.
+
+    bimodal_min_prominence: valley-depth requirement between the two peaks as a
+        fraction of the second peak height. 0.0 disables. Recommended start: 0.15.
+        Kills noise-driven pseudo-bimodality where the "valley" between peaks is
+        shallow.
+
+    bimodal_min_separation: minimum number of frames between the global argmax
+        and the second-peak frame. 0 disables. Recommended start: 3. Kills
+        adjacent-frame false bimodality from noise.
+
+    bimodal_min_dynamic_range: required f_first / mean(fm_smooth) ratio for
+        adaptive to be considered at all. 1.0 disables. Recommended start: 1.5.
+        Rough / fractured regions have near-flat focus curves (low ratio) and
+        physically should use argmax, not last-peak.
     """
     from scipy.ndimage import gaussian_filter1d
 
@@ -326,22 +338,62 @@ def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=
     f_after = np.where(is_local_max & after_first, fm_smooth, 0.0)
     f_second = np.max(f_after, axis=0)                              # (H, W)
 
-    # Bimodal: a significant peak exists after the global max
-    is_bimodal = f_second >= (bimodal_threshold * f_first)          # (H, W)
+    # Index of the best post-k_first local max per pixel. Using argmax on f_after
+    # gives the Z-frame of the second peak for use by separation and prominence.
+    k_second = np.argmax(f_after, axis=0).astype(np.int32)       # (H, W)
 
-    # Spatial consistency: morphological open removes isolated bimodal pixels
-    # (single-pixel noise triggers) and fills small holes in coherent bimodal
-    # regions. Open = erode then dilate — kills specks smaller than the kernel.
-    if bimodal_spatial_radius and int(bimodal_spatial_radius) > 0:
+    # Focus-curve flatness: ratio of peak value to curve mean. Rough-terrain
+    # pixels keep fm elevated across many Z-frames -> low ratio -> force argmax.
+    fm_mean = np.mean(fm_smooth, axis=0)                         # (H, W)
+    safe_mean = np.where(fm_mean > 1e-12, fm_mean, 1e-12)
+    dynamic_range = f_first / safe_mean                          # (H, W)
+    is_smooth_enough = dynamic_range >= float(bimodal_min_dynamic_range)
+
+    # Base threshold test: second peak exists above fraction of first.
+    base_bimodal = f_second >= (bimodal_threshold * f_first)     # (H, W)
+
+    # Separation gate: second peak must be >= N frames away from first.
+    sep_ok = (k_second - k_first) >= int(bimodal_min_separation)
+
+    # Prominence gate: valley between the two peaks must drop at least
+    # bimodal_min_prominence * f_second below f_second. Compute per pixel by
+    # masking frames strictly between k_first and k_second and taking the min.
+    if float(bimodal_min_prominence) > 0.0:
+        frame_idx_b = np.arange(N, dtype=np.int32)[:, None, None]
+        between = (frame_idx_b > k_first[None, :, :]) & (frame_idx_b < k_second[None, :, :])
+        big = np.finfo(np.float32).max
+        valley_stack = np.where(between, fm_smooth, big)
+        valley = np.min(valley_stack, axis=0)
+        # If no frames strictly between (adjacent peaks), treat as no prominence.
+        no_between = np.sum(between, axis=0) == 0
+        # (f_second - valley) / f_second >= min_prominence
+        safe_f_second = np.where(f_second > 1e-12, f_second, 1e-12)
+        prominence = (f_second - valley) / safe_f_second
+        prom_ok = (~no_between) & (prominence >= float(bimodal_min_prominence))
+    else:
+        prom_ok = np.ones_like(base_bimodal, dtype=bool)
+
+    # Combine: all gates must pass, AND pixel must be smooth enough (not rough).
+    is_bimodal = base_bimodal & sep_ok & prom_ok & is_smooth_enough
+
+    total_px = H * W
+    n_base = int(np.sum(base_bimodal))
+    n_after_flatness = int(np.sum(base_bimodal & is_smooth_enough))
+    n_after_sep = int(np.sum(base_bimodal & is_smooth_enough & sep_ok))
+    n_after_prom = int(np.sum(is_bimodal))  # after all gates, before spatial open
+    log(f"Adaptive gates: base={n_base}, after_flatness={n_after_flatness}, "
+        f"after_separation={n_after_sep}, after_prominence={n_after_prom} "
+        f"(of {total_px} total)")
+
+    # Optional morphological open to remove isolated bimodal pixels (salt-pepper noise)
+    if int(bimodal_spatial_radius) > 0:
         r = int(bimodal_spatial_radius)
-        ksize = 2 * r + 1
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksize, ksize))
-        mask_u8 = is_bimodal.astype(np.uint8)
-        mask_open = cv2.morphologyEx(mask_u8, cv2.MORPH_OPEN, kernel)
-        before = int(np.sum(is_bimodal))
-        is_bimodal = mask_open.astype(bool)
-        after = int(np.sum(is_bimodal))
-        log(f"Adaptive: spatial open r={r} ({ksize}x{ksize}) — {before} → {after} bimodal pixels")
+        k_size = 2 * r + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_size, k_size))
+        bm_u8 = is_bimodal.astype(np.uint8)
+        bm_opened = cv2.morphologyEx(bm_u8, cv2.MORPH_OPEN, kernel)
+        is_bimodal = bm_opened.astype(bool)
+        log(f"Adaptive: spatial open r={r} -> {np.sum(is_bimodal)} bimodal pixels remain")
 
     # For bimodal pixels: find last local max above threshold (same as find_last_peak_depth)
     threshold_mask = fm_smooth >= (bimodal_threshold * f_first[None, :, :])
@@ -354,8 +406,6 @@ def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=
 
     # Combine: bimodal → last peak, unimodal → global argmax
     k_result = np.where(is_bimodal, k_last, k_first).astype(np.int32)
-
-    log(f"Adaptive: {np.sum(is_bimodal)} / {H*W} pixels ({100*np.mean(is_bimodal):.1f}%) switched to last-peak mode")
 
     return depths[k_result], k_result
 
@@ -383,11 +433,14 @@ def compute_topomap_with_datum(
     support_radius_px=5,
     support_fraction=0.8,
     min_global_fraction=0.2,
-    high_is_earliest=False, # Flipped by default
+    high_is_earliest=False,
     depths=None,
     last_peak_fraction=0.0,
     bimodal_threshold=0.3,
     bimodal_spatial_radius=0,
+    bimodal_min_prominence=0.0,
+    bimodal_min_separation=0,
+    bimodal_min_dynamic_range=1.0,
 ):
     if not image_files:
         raise ValueError("No images found in the folder.")
@@ -456,12 +509,19 @@ def compute_topomap_with_datum(
 
     # ---- Adaptive mode (per-pixel bimodality detection) ----
     if method == 'tenengrad_adaptive':
-        log(f"Adaptive mode: bimodal_threshold={bimodal_threshold:.3f}, spatial_radius={bimodal_spatial_radius}")
+        log(f"Adaptive mode: bimodal_threshold={bimodal_threshold:.3f}, "
+            f"spatial_radius={bimodal_spatial_radius}, "
+            f"min_prominence={bimodal_min_prominence:.3f}, "
+            f"min_separation={bimodal_min_separation}, "
+            f"min_dynamic_range={bimodal_min_dynamic_range:.2f}")
         mu_raw, k_result = adaptive_peak_depth(
             fm_stack, depths,
             bimodal_threshold=float(bimodal_threshold),
             z_smooth_sigma=1.5,
             bimodal_spatial_radius=int(bimodal_spatial_radius),
+            bimodal_min_prominence=float(bimodal_min_prominence),
+            bimodal_min_separation=int(bimodal_min_separation),
+            bimodal_min_dynamic_range=float(bimodal_min_dynamic_range),
         )
         height = (d_max - mu_raw) if high_is_earliest else (mu_raw - d_min)
         mu_map = mu_raw
@@ -537,6 +597,9 @@ def main():
         last_peak_fraction = config.get('last_peak_fraction', 0.0)
         bimodal_threshold = config.get('bimodal_threshold', 0.3)
         bimodal_spatial_radius = config.get('bimodal_spatial_radius', 0)
+        bimodal_min_prominence = config.get('bimodal_min_prominence', 0.0)
+        bimodal_min_separation = config.get('bimodal_min_separation', 0)
+        bimodal_min_dynamic_range = config.get('bimodal_min_dynamic_range', 1.0)
 
         image_files = list_images(image_folder)
         log(f"Found {len(image_files)} images in {image_folder}")
@@ -556,6 +619,10 @@ def main():
             high_is_earliest=high_is_earliest,
             last_peak_fraction=last_peak_fraction,
             bimodal_threshold=bimodal_threshold,
+            bimodal_spatial_radius=bimodal_spatial_radius,
+            bimodal_min_prominence=bimodal_min_prominence,
+            bimodal_min_separation=bimodal_min_separation,
+            bimodal_min_dynamic_range=bimodal_min_dynamic_range,
         )
         log("Topography computation complete.")
 
