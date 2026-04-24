@@ -366,9 +366,11 @@ def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=
         valley = np.min(valley_stack, axis=0)
         # If no frames strictly between (adjacent peaks), treat as no prominence.
         no_between = np.sum(between, axis=0) == 0
-        # (f_second - valley) / f_second >= min_prominence
-        safe_f_second = np.where(f_second > 1e-12, f_second, 1e-12)
-        prominence = (f_second - valley) / safe_f_second
+        # Cast to float64 to avoid float32 overflow when valley == finfo.max.
+        f2 = f_second.astype(np.float64)
+        v = valley.astype(np.float64)
+        safe_f2 = np.where(f2 > 1e-12, f2, 1e-12)
+        prominence = (f2 - v) / safe_f2
         prom_ok = (~no_between) & (prominence >= float(bimodal_min_prominence))
     else:
         prom_ok = np.ones_like(base_bimodal, dtype=bool)

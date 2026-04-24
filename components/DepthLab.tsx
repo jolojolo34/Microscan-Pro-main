@@ -281,7 +281,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
               </div>
               <input
                 type="range"
-                min={0.05} max={0.7} step={0.01}
+                min={0.05} max={0.95} step={0.01}
                 value={bimodalThreshold}
                 onChange={(e) => setBimodalThreshold(parseFloat(e.target.value))}
                 className="w-full accent-violet-500"
