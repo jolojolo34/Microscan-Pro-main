@@ -312,7 +312,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                 </span>
               </div>
               <div className="flex gap-1.5">
-                {([{ label: 'Off', value: 0 }, { label: '3×3', value: 1 }, { label: '5×5', value: 2 }] as const).map(p => (
+                {([{ label: 'Off', value: 0 }, { label: '3×3', value: 1 }, { label: '5×5', value: 2 }, { label: '7×7', value: 3 }, { label: '9×9', value: 4 }] as const).map(p => (
                   <button
                     key={p.label}
                     onClick={() => setBimodalSpatialRadius(p.value)}
