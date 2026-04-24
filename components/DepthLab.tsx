@@ -10,7 +10,17 @@ import { stitchDepthToXYZ } from '../services/depthStitcher';
 interface Props {
   results: Record<string, DepthResult>;
   capturedImages: Record<string, CapturedImage[]>;
-  onTriggerDepth: (label: string, images: CapturedImage[], method: DepthMethod, lastPeakFraction: number, bimodalThreshold: number, bimodalSpatialRadius: number) => Promise<void>;
+  onTriggerDepth: (
+    label: string,
+    images: CapturedImage[],
+    method: DepthMethod,
+    lastPeakFraction: number,
+    bimodalThreshold: number,
+    bimodalSpatialRadius: number,
+    bimodalMinProminence: number,
+    bimodalMinSeparation: number,
+    bimodalMinDynamicRange: number,
+  ) => Promise<void>;
   onClearDepth: (label: string) => void;
   grid: GridDimensions;
   settings: ScanSettings;
@@ -30,13 +40,27 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   const [lastPeakFraction, setLastPeakFraction] = useState<number>(0.0);
   const [bimodalThreshold, setBimodalThreshold] = useState<number>(0.3);
   const [bimodalSpatialRadius, setBimodalSpatialRadius] = useState<number>(0);
+  const [bimodalMinProminence, setBimodalMinProminence] = useState<number>(0.0);
+  const [bimodalMinSeparation, setBimodalMinSeparation] = useState<number>(0);
+  const [bimodalMinDynamicRange, setBimodalMinDynamicRange] = useState<number>(1.0);
+  const [showAdvancedGates, setShowAdvancedGates] = useState<boolean>(false);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
 
   const handleAnalyzeAll = async () => {
     const labels = sortedLabels.filter(l => !results[l] || !results[l].dataUrl);
     for (const label of labels) {
-      await onTriggerDepth(label, capturedImages[label], selectedMethod, lastPeakFraction, bimodalThreshold, bimodalSpatialRadius);
+      await onTriggerDepth(
+        label,
+        capturedImages[label],
+        selectedMethod,
+        lastPeakFraction,
+        bimodalThreshold,
+        bimodalSpatialRadius,
+        bimodalMinProminence,
+        bimodalMinSeparation,
+        bimodalMinDynamicRange,
+      );
     }
   };
 
@@ -303,6 +327,98 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                 ))}
               </div>
               <p className="text-[9px] text-slate-600 ml-1">Morphological open on bimodal mask — removes isolated false triggers</p>
+
+              <button
+                type="button"
+                onClick={() => setShowAdvancedGates(v => !v)}
+                className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-3 hover:text-violet-400 transition-all text-left"
+              >
+                {showAdvancedGates ? '▼' : '▶'} Advanced Bimodality Gates
+              </button>
+
+              {showAdvancedGates && (
+                <div className="flex flex-col gap-3 ml-2 mt-1 pl-3 border-l border-slate-800">
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => {
+                        setBimodalMinProminence(0.15);
+                        setBimodalMinSeparation(3);
+                        setBimodalMinDynamicRange(1.5);
+                      }}
+                      className="flex-1 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border bg-violet-500 text-white border-violet-400 hover:bg-violet-400 transition-all"
+                    >
+                      Strict Preset
+                    </button>
+                    <button
+                      onClick={() => {
+                        setBimodalMinProminence(0.0);
+                        setBimodalMinSeparation(0);
+                        setBimodalMinDynamicRange(1.0);
+                      }}
+                      className="flex-1 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border bg-slate-800 text-slate-400 border-slate-700 hover:text-white transition-all"
+                    >
+                      All Off
+                    </button>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between ml-1">
+                      <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                        Min Prominence
+                      </label>
+                      <span className="text-[10px] font-black text-violet-400 uppercase tracking-widest">
+                        {bimodalMinProminence === 0 ? 'OFF' : bimodalMinProminence.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.0} max={0.5} step={0.01}
+                      value={bimodalMinProminence}
+                      onChange={(e) => setBimodalMinProminence(parseFloat(e.target.value))}
+                      className="w-full accent-violet-500"
+                    />
+                    <p className="text-[9px] text-slate-600 ml-1">Valley depth required between peaks — kills shallow noise bumps</p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between ml-1">
+                      <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                        Min Z-Separation
+                      </label>
+                      <span className="text-[10px] font-black text-violet-400 uppercase tracking-widest">
+                        {bimodalMinSeparation === 0 ? 'OFF' : `${bimodalMinSeparation} frames`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0} max={10} step={1}
+                      value={bimodalMinSeparation}
+                      onChange={(e) => setBimodalMinSeparation(parseInt(e.target.value, 10))}
+                      className="w-full accent-violet-500"
+                    />
+                    <p className="text-[9px] text-slate-600 ml-1">Minimum frames between peaks — kills adjacent-frame noise</p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between ml-1">
+                      <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                        Min Dynamic Range
+                      </label>
+                      <span className="text-[10px] font-black text-violet-400 uppercase tracking-widest">
+                        {bimodalMinDynamicRange <= 1.0 ? 'OFF' : `${bimodalMinDynamicRange.toFixed(1)}×`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1.0} max={3.0} step={0.1}
+                      value={bimodalMinDynamicRange}
+                      onChange={(e) => setBimodalMinDynamicRange(parseFloat(e.target.value))}
+                      className="w-full accent-violet-500"
+                    />
+                    <p className="text-[9px] text-slate-600 ml-1">Peak/mean ratio required — gates adaptive OFF on rough terrain</p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -391,7 +507,17 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                      </div>
                    ) : (
                      <button
-                       onClick={() => onTriggerDepth(label, images, selectedMethod, lastPeakFraction, bimodalThreshold, bimodalSpatialRadius)}
+                       onClick={() => onTriggerDepth(
+                         label,
+                         images,
+                         selectedMethod,
+                         lastPeakFraction,
+                         bimodalThreshold,
+                         bimodalSpatialRadius,
+                         bimodalMinProminence,
+                         bimodalMinSeparation,
+                         bimodalMinDynamicRange,
+                       )}
                        className="px-3 py-1 bg-cyan-500 text-slate-900 rounded-full text-[9px] font-black uppercase border border-cyan-500/20 flex items-center gap-2 hover:bg-cyan-400 transition-all"
                      >
                         <Play className="w-3 h-3 fill-current" /> Analyze
