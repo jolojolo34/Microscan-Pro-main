@@ -310,6 +310,7 @@ async function startServer() {
 
       pythonProcess.stderr.on('data', (data) => {
         stderr += data.toString();
+        process.stderr.write(data);
       });
 
       pythonProcess.on('close', (code) => {
