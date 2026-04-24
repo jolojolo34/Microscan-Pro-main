@@ -283,7 +283,8 @@ def find_last_peak_depth(fm_stack, depths, last_peak_fraction=0.15, z_smooth_sig
     return depths[k_last], k_last
 
 
-def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=1.5):
+def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=1.5,
+                         bimodal_spatial_radius=0):
     """
     Per-pixel adaptive mode: detects whether the focus curve is bimodal (specular
     glint followed by real focus peak). Bimodal pixels use last-peak selection;
@@ -293,6 +294,12 @@ def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=
         to trigger last-peak mode. 0.25-0.35 is a good starting range.
         Lower → more pixels switch to last-peak (more aggressive glint correction).
         Higher → fewer pixels switch (only clear bimodal curves corrected).
+
+    bimodal_spatial_radius: radius (px) for morphological open on the bimodality
+        mask. 0 disables (pure per-pixel). 1 → 3×3, 2 → 5×5. Spatial cleanup
+        removes isolated bimodal pixels (noise-triggered false positives) and
+        fills small holes inside coherent bimodal regions (e.g. the ridge/dome
+        top where glint genuinely dominates).
     """
     from scipy.ndimage import gaussian_filter1d
 
@@ -321,6 +328,20 @@ def adaptive_peak_depth(fm_stack, depths, bimodal_threshold=0.3, z_smooth_sigma=
 
     # Bimodal: a significant peak exists after the global max
     is_bimodal = f_second >= (bimodal_threshold * f_first)          # (H, W)
+
+    # Spatial consistency: morphological open removes isolated bimodal pixels
+    # (single-pixel noise triggers) and fills small holes in coherent bimodal
+    # regions. Open = erode then dilate — kills specks smaller than the kernel.
+    if bimodal_spatial_radius and int(bimodal_spatial_radius) > 0:
+        r = int(bimodal_spatial_radius)
+        ksize = 2 * r + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksize, ksize))
+        mask_u8 = is_bimodal.astype(np.uint8)
+        mask_open = cv2.morphologyEx(mask_u8, cv2.MORPH_OPEN, kernel)
+        before = int(np.sum(is_bimodal))
+        is_bimodal = mask_open.astype(bool)
+        after = int(np.sum(is_bimodal))
+        log(f"Adaptive: spatial open r={r} ({ksize}x{ksize}) — {before} → {after} bimodal pixels")
 
     # For bimodal pixels: find last local max above threshold (same as find_last_peak_depth)
     threshold_mask = fm_smooth >= (bimodal_threshold * f_first[None, :, :])
@@ -366,6 +387,7 @@ def compute_topomap_with_datum(
     depths=None,
     last_peak_fraction=0.0,
     bimodal_threshold=0.3,
+    bimodal_spatial_radius=0,
 ):
     if not image_files:
         raise ValueError("No images found in the folder.")
@@ -434,11 +456,12 @@ def compute_topomap_with_datum(
 
     # ---- Adaptive mode (per-pixel bimodality detection) ----
     if method == 'tenengrad_adaptive':
-        log(f"Adaptive mode: bimodal_threshold={bimodal_threshold:.3f}")
+        log(f"Adaptive mode: bimodal_threshold={bimodal_threshold:.3f}, spatial_radius={bimodal_spatial_radius}")
         mu_raw, k_result = adaptive_peak_depth(
             fm_stack, depths,
             bimodal_threshold=float(bimodal_threshold),
             z_smooth_sigma=1.5,
+            bimodal_spatial_radius=int(bimodal_spatial_radius),
         )
         height = (d_max - mu_raw) if high_is_earliest else (mu_raw - d_min)
         mu_map = mu_raw
@@ -513,6 +536,7 @@ def main():
         high_is_earliest = config.get('high_is_earliest', False)
         last_peak_fraction = config.get('last_peak_fraction', 0.0)
         bimodal_threshold = config.get('bimodal_threshold', 0.3)
+        bimodal_spatial_radius = config.get('bimodal_spatial_radius', 0)
 
         image_files = list_images(image_folder)
         log(f"Found {len(image_files)} images in {image_folder}")

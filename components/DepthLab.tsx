@@ -10,7 +10,7 @@ import { stitchDepthToXYZ } from '../services/depthStitcher';
 interface Props {
   results: Record<string, DepthResult>;
   capturedImages: Record<string, CapturedImage[]>;
-  onTriggerDepth: (label: string, images: CapturedImage[], method: DepthMethod, lastPeakFraction: number, bimodalThreshold: number) => Promise<void>;
+  onTriggerDepth: (label: string, images: CapturedImage[], method: DepthMethod, lastPeakFraction: number, bimodalThreshold: number, bimodalSpatialRadius: number) => Promise<void>;
   onClearDepth: (label: string) => void;
   grid: GridDimensions;
   settings: ScanSettings;
@@ -29,13 +29,14 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   const [selectedMethod, setSelectedMethod] = useState<DepthMethod>('laplacian');
   const [lastPeakFraction, setLastPeakFraction] = useState<number>(0.0);
   const [bimodalThreshold, setBimodalThreshold] = useState<number>(0.3);
+  const [bimodalSpatialRadius, setBimodalSpatialRadius] = useState<number>(0);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
 
   const handleAnalyzeAll = async () => {
     const labels = sortedLabels.filter(l => !results[l] || !results[l].dataUrl);
     for (const label of labels) {
-      await onTriggerDepth(label, capturedImages[label], selectedMethod, lastPeakFraction, bimodalThreshold);
+      await onTriggerDepth(label, capturedImages[label], selectedMethod, lastPeakFraction, bimodalThreshold, bimodalSpatialRadius);
     }
   };
 
@@ -277,6 +278,31 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                 ))}
               </div>
               <p className="text-[9px] text-slate-600 ml-1">Lower = more pixels corrected for specular glints</p>
+
+              <div className="flex items-center justify-between ml-1 mt-2">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Spatial Cleanup
+                </label>
+                <span className="text-[10px] font-black text-violet-400 uppercase tracking-widest">
+                  {bimodalSpatialRadius === 0 ? 'OFF' : `${2 * bimodalSpatialRadius + 1}×${2 * bimodalSpatialRadius + 1}`}
+                </span>
+              </div>
+              <div className="flex gap-1.5">
+                {([{ label: 'Off', value: 0 }, { label: '3×3', value: 1 }, { label: '5×5', value: 2 }] as const).map(p => (
+                  <button
+                    key={p.label}
+                    onClick={() => setBimodalSpatialRadius(p.value)}
+                    className={`flex-1 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border transition-all ${
+                      bimodalSpatialRadius === p.value
+                        ? 'bg-violet-500 text-white border-violet-400'
+                        : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[9px] text-slate-600 ml-1">Morphological open on bimodal mask — removes isolated false triggers</p>
             </div>
           )}
 
@@ -365,7 +391,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                      </div>
                    ) : (
                      <button
-                       onClick={() => onTriggerDepth(label, images, selectedMethod, lastPeakFraction, bimodalThreshold)}
+                       onClick={() => onTriggerDepth(label, images, selectedMethod, lastPeakFraction, bimodalThreshold, bimodalSpatialRadius)}
                        className="px-3 py-1 bg-cyan-500 text-slate-900 rounded-full text-[9px] font-black uppercase border border-cyan-500/20 flex items-center gap-2 hover:bg-cyan-400 transition-all"
                      >
                         <Play className="w-3 h-3 fill-current" /> Analyze

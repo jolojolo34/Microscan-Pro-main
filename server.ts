@@ -281,6 +281,7 @@ async function startServer() {
         high_is_earliest: false, // First image is lowest Z in our G-code
         last_peak_fraction: settings.lastPeakFraction ?? 0.0,
         bimodal_threshold: settings.bimodalThreshold ?? 0.3,
+        bimodal_spatial_radius: settings.bimodalSpatialRadius ?? 0,
       };
 
       console.log(`[DEPTH] Starting depth computation for ${images.length} images using ${config.method}. Pixel Res: ${config.pixel_resolution_um.toFixed(3)} um/px`);

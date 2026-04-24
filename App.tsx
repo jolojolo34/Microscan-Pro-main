@@ -248,7 +248,7 @@ const App: React.FC = () => {
     }));
   };
 
-  const handleTriggerDepth = async (label: string, images: CapturedImage[], method: DepthMethod = 'laplacian', lastPeakFraction: number = 0.0, bimodalThreshold: number = 0.3) => {
+  const handleTriggerDepth = async (label: string, images: CapturedImage[], method: DepthMethod = 'laplacian', lastPeakFraction: number = 0.0, bimodalThreshold: number = 0.3, bimodalSpatialRadius: number = 0) => {
     setFilteredResults(prev => {
       if (!(label in prev)) return prev;
       const next = { ...prev };
@@ -271,6 +271,7 @@ const App: React.FC = () => {
         pixelResolution,
         lastPeakFraction,
         bimodalThreshold,
+        bimodalSpatialRadius,
       );
       setDepthResults(prev => ({
         ...prev,
