@@ -39,13 +39,13 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   const sortedLabels = Object.keys(capturedImages).sort();
   const [selectedMethod, setSelectedMethod] = useState<DepthMethod>('laplacian');
   const [lastPeakFraction, setLastPeakFraction] = useState<number>(0.0);
-  const [bimodalThreshold, setBimodalThreshold] = useState<number>(0.3);
-  const [bimodalSpatialRadius, setBimodalSpatialRadius] = useState<number>(0);
-  const [bimodalMinProminence, setBimodalMinProminence] = useState<number>(0.0);
-  const [bimodalMinSeparation, setBimodalMinSeparation] = useState<number>(0);
+  const [bimodalThreshold, setBimodalThreshold] = useState<number>(0.80);
+  const [bimodalSpatialRadius, setBimodalSpatialRadius] = useState<number>(1);
+  const [bimodalMinProminence, setBimodalMinProminence] = useState<number>(0.15);
+  const [bimodalMinSeparation, setBimodalMinSeparation] = useState<number>(3);
   const [bimodalMinDynamicRange, setBimodalMinDynamicRange] = useState<number>(1.0);
-  const [zSmoothSigma, setZSmoothSigma] = useState<number>(1.5);
-  const [showAdvancedGates, setShowAdvancedGates] = useState<boolean>(false);
+  const [zSmoothSigma, setZSmoothSigma] = useState<number>(2.5);
+  const [showAdvancedGates, setShowAdvancedGates] = useState<boolean>(true);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
 
