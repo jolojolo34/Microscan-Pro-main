@@ -37,7 +37,7 @@ const LAST_PEAK_PRESETS = [
 
 const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, onClearDepth, grid, settings, rotateFrames, setRotateFrames }) => {
   const sortedLabels = Object.keys(capturedImages).sort();
-  const [selectedMethod, setSelectedMethod] = useState<DepthMethod>('laplacian');
+  const [selectedMethod, setSelectedMethod] = useState<DepthMethod>('tenengrad_adaptive');
   const [lastPeakFraction, setLastPeakFraction] = useState<number>(0.0);
   const [bimodalThreshold, setBimodalThreshold] = useState<number>(0.80);
   const [bimodalSpatialRadius, setBimodalSpatialRadius] = useState<number>(1);
@@ -229,11 +229,11 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
               onChange={(e) => setSelectedMethod(e.target.value as DepthMethod)}
               className="bg-slate-900 border border-slate-800 text-white text-xs font-bold rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-cyan-500/50 outline-none transition-all"
             >
+              <option value="tenengrad_adaptive">Tenengrad — Adaptive</option>
               <option value="laplacian">Modified Laplacian</option>
               <option value="tenengrad">Tenengrad (Sobel)</option>
               <option value="wav1">WAV1 (Wavelet Sum)</option>
               <option value="tenengrad_last_peak">Tenengrad — Last Peak</option>
-              <option value="tenengrad_adaptive">Tenengrad — Adaptive</option>
             </select>
           </div>
 
