@@ -47,6 +47,13 @@ METHOD_SIGNATURES: dict = {
     "SetEFLC": ([ctypes.c_int, ctypes.c_long, ctypes.c_long], None),
     "SetFLCSwitch": ([ctypes.c_int, ctypes.c_long], None),
     "SetFLCLevel": ([ctypes.c_int, ctypes.c_long], None),
+    # ISO (EdgePLUS only).  Header signatures:
+    #   long GetISO(long deviceIndex);
+    #   void SetISO(int  deviceIndex, int value);
+    "GetISO": ([ctypes.c_long], ctypes.c_long),
+    "SetISO": ([ctypes.c_int, ctypes.c_int], None),
+    # LED config — bitfield of supported LED hardware on this scope.
+    "GetLEDConfig": ([ctypes.c_int], ctypes.c_long),
     "SetLEDState": ([ctypes.c_int, ctypes.c_long], None),
     "SetLensInitPos": ([ctypes.c_int], None),
     "SetLensFinePos": ([ctypes.c_int, ctypes.c_long], None),
@@ -521,6 +528,46 @@ class DNX64:
             bool: True if successful.
         """
         return self.dnx64.SetWiFiVideoRes(width, height)
+
+    def GetISO(self, device_index: int) -> int:
+        """
+        REQUIRES DINO-LITE EDGE PLUS
+
+        Get raw ISO value for specified device.
+
+        Parameters:
+            device_index (int): Index of the device.
+
+        Returns:
+            int: Raw ISO value (0-140).  Real ISO = 100 * 2^(value/20).
+        """
+        return self.dnx64.GetISO(device_index)
+
+    def SetISO(self, device_index: int, iso_raw: int) -> None:
+        """
+        REQUIRES DINO-LITE EDGE PLUS
+
+        Set raw ISO value for specified device.
+
+        Parameters:
+            device_index (int): Index of the device.
+            iso_raw (int): Raw ISO value (0-140).  Real ISO = 100 * 2^(value/20),
+                so raw 0=100, 20=200, 40=400, 60=800, 80=1600, 100=3200,
+                120=6400, 140=12800.
+        """
+        self.dnx64.SetISO(device_index, iso_raw)
+
+    def GetLEDConfig(self, device_index: int) -> int:
+        """
+        Get LED hardware configuration bitfield.
+
+        Parameters:
+            device_index (int): Index of the device.
+
+        Returns:
+            int: LED config bitfield (model-specific).
+        """
+        return self.dnx64.GetLEDConfig(device_index)
 
     def SetEFLC(self, DeviceIndex: int, Quadrant: int, Value: int) -> None:
         """

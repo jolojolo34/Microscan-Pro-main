@@ -243,6 +243,143 @@ async function startServer() {
     });
   });
 
+  // -------------------------------------------------------------------------
+  // Helper: spawn a Python service script, capture stdout/stderr, parse the
+  // last `{...}` line as JSON.  Mirrors the pattern used by the AMR / camera
+  // routes above so all microscope endpoints behave identically.
+  // -------------------------------------------------------------------------
+  function runMicroscopeScript(
+    scriptName: string,
+    args: string[],
+    label: string,
+    res: express.Response,
+    timeoutMs = 15000,
+  ) {
+    if (!pythonExec) {
+      return res.status(500).json({ ok: false, error: "Python not available" });
+    }
+    const scriptPath = path.join(process.cwd(), "services", scriptName);
+    const proc = spawn(pythonExec, [scriptPath, ...args]);
+    let stdout = "";
+    let stderr = "";
+
+    proc.stdout.on("data", (d: Buffer) => { stdout += d.toString(); });
+    proc.stderr.on("data", (d: Buffer) => {
+      const chunk = d.toString();
+      stderr += chunk;
+      process.stderr.write(chunk);
+    });
+
+    const timer = setTimeout(() => {
+      console.warn(`[${label}] ${scriptName} timed out after ${timeoutMs}ms`);
+      proc.kill();
+      if (!res.headersSent) {
+        res.status(504).json({ ok: false, error: `${label} timed out` });
+      }
+    }, timeoutMs);
+
+    proc.on("close", () => {
+      clearTimeout(timer);
+      if (res.headersSent) return;
+      const jsonLine = stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.startsWith("{") && l.endsWith("}"))
+        .pop();
+      if (jsonLine) {
+        try { res.json(JSON.parse(jsonLine)); return; } catch { /* fall through */ }
+      }
+      res.status(500).json({
+        ok: false,
+        error: stderr.trim().split("\n").pop() || `Invalid response from ${scriptName}`,
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Exposure controls (DinoCapture: AE On/Off, Luma, ISOmax)
+  //   GET  /api/microscope/exposure  → current state, ranges, ISO support flag
+  //   POST /api/microscope/exposure  → { autoExposure?, aeTarget?, isoRaw? }
+  // -------------------------------------------------------------------------
+  app.get("/api/microscope/exposure", (req, res) => {
+    runMicroscopeScript("get_exposure.py", [], "EXPOSURE", res);
+  });
+
+  app.post("/api/microscope/exposure", (req, res) => {
+    const { autoExposure, aeTarget, isoRaw } = req.body as {
+      autoExposure?: boolean;
+      aeTarget?: number;
+      isoRaw?: number;
+    };
+
+    const args: string[] = [];
+    if (typeof autoExposure === "boolean") {
+      args.push("--ae", autoExposure ? "1" : "0");
+    }
+    if (typeof aeTarget === "number") {
+      args.push("--aetarget", String(Math.round(aeTarget)));
+    }
+    if (typeof isoRaw === "number") {
+      args.push("--iso-raw", String(Math.round(isoRaw)));
+    }
+
+    if (args.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "Provide at least one of: autoExposure, aeTarget, isoRaw",
+      });
+    }
+
+    runMicroscopeScript("set_exposure.py", args, "EXPOSURE", res);
+  });
+
+  // -------------------------------------------------------------------------
+  // Quadrant LED controls (DinoCapture: FLC level + per-quadrant on/off, EFLC)
+  //   GET  /api/microscope/leds  → capability flags + ranges
+  //   POST /api/microscope/leds  → { flcLevel?, flcSwitch?, eflc?, ledState? }
+  //     - flcSwitch: 4-bit quadrant bitmask (1..15) or 16 = all off
+  //     - eflc:      [{ quadrant: 0..4, value: 1..31 (32=off) }, ...]
+  // -------------------------------------------------------------------------
+  app.get("/api/microscope/leds", (req, res) => {
+    runMicroscopeScript("get_leds.py", [], "LEDS", res);
+  });
+
+  app.post("/api/microscope/leds", (req, res) => {
+    const { flcLevel, flcSwitch, eflc, ledState } = req.body as {
+      flcLevel?: number;
+      flcSwitch?: number;
+      eflc?: Array<{ quadrant: number; value: number }>;
+      ledState?: number;
+    };
+
+    const args: string[] = [];
+    if (typeof flcLevel === "number") {
+      args.push("--flc-level", String(Math.round(flcLevel)));
+    }
+    if (typeof flcSwitch === "number") {
+      args.push("--flc-switch", String(Math.round(flcSwitch)));
+    }
+    if (Array.isArray(eflc)) {
+      for (const e of eflc) {
+        if (typeof e?.quadrant === "number" && typeof e?.value === "number") {
+          args.push("--eflc", `${Math.round(e.quadrant)},${Math.round(e.value)}`);
+        }
+      }
+    }
+    if (typeof ledState === "number") {
+      args.push("--led-state", String(Math.round(ledState)));
+    }
+
+    if (args.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "Provide at least one of: flcLevel, flcSwitch, eflc, ledState",
+      });
+    }
+
+    runMicroscopeScript("set_leds.py", args, "LEDS", res);
+  });
+
   // Depth Estimation API
   app.post("/api/depth/compute", async (req, res) => {
     const { images, settings } = req.body;
@@ -286,6 +423,13 @@ async function startServer() {
         bimodal_min_separation: settings.bimodalMinSeparation ?? 0,
         bimodal_min_dynamic_range: settings.bimodalMinDynamicRange ?? 1.0,
         z_smooth_sigma: settings.zSmoothSigma ?? 1.5,
+        surface_support_radius_um: settings.surfaceSupportRadiusUm ?? 140,
+        surface_regularization_um: settings.surfaceRegularizationUm ?? 180,
+        surface_void_sensitivity: settings.surfaceVoidSensitivity ?? 0.35,
+        surface_z_smooth_sigma: settings.surfaceZSmoothing ?? 1.0,
+        surface_register_stack: settings.surfaceRegisterStack ?? false,
+        surface_registration_max_shift_px: settings.surfaceRegistrationMaxShiftPx ?? 8,
+        surface_registration_min_response: settings.surfaceRegistrationMinResponse ?? 0.12,
       };
 
       console.log(`[DEPTH] Starting depth computation for ${images.length} images using ${config.method}. Pixel Res: ${config.pixel_resolution_um.toFixed(3)} um/px`);
@@ -294,7 +438,8 @@ async function startServer() {
       fs.writeFileSync(configPath, JSON.stringify(config));
 
       // Run Python script
-      const pythonScriptPath = path.join(process.cwd(), 'services', 'depth_processor.py');
+      const pythonScriptName = config.method === 'surface_inference' ? 'surface_inference.py' : 'depth_processor.py';
+      const pythonScriptPath = path.join(process.cwd(), 'services', pythonScriptName);
 
       if (!pythonExec) {
         return res.status(500).json({ error: "Python 3 is not available on this system. Depth estimation is disabled." });

@@ -21,6 +21,10 @@ interface Props {
     bimodalMinSeparation: number,
     bimodalMinDynamicRange: number,
     zSmoothSigma: number,
+    surfaceSupportRadiusUm: number,
+    surfaceRegularizationUm: number,
+    surfaceVoidSensitivity: number,
+    surfaceZSmoothing: number,
   ) => Promise<void>;
   onClearDepth: (label: string) => void;
   grid: GridDimensions;
@@ -45,6 +49,10 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
   const [bimodalMinSeparation, setBimodalMinSeparation] = useState<number>(3);
   const [bimodalMinDynamicRange, setBimodalMinDynamicRange] = useState<number>(1.0);
   const [zSmoothSigma, setZSmoothSigma] = useState<number>(2.5);
+  const [surfaceSupportRadiusUm, setSurfaceSupportRadiusUm] = useState<number>(140);
+  const [surfaceRegularizationUm, setSurfaceRegularizationUm] = useState<number>(180);
+  const [surfaceVoidSensitivity, setSurfaceVoidSensitivity] = useState<number>(0.35);
+  const [surfaceZSmoothing, setSurfaceZSmoothing] = useState<number>(1.0);
   const [showAdvancedGates, setShowAdvancedGates] = useState<boolean>(true);
   const [isStitchingXYZ, setIsStitchingXYZ] = useState(false);
   const finishedCount = (Object.values(results) as DepthResult[]).filter(r => r.dataUrl && !r.isProcessing).length;
@@ -63,6 +71,10 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
         bimodalMinSeparation,
         bimodalMinDynamicRange,
         zSmoothSigma,
+        surfaceSupportRadiusUm,
+        surfaceRegularizationUm,
+        surfaceVoidSensitivity,
+        surfaceZSmoothing,
       );
     }
   };
@@ -230,6 +242,7 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
               className="bg-slate-900 border border-slate-800 text-white text-xs font-bold rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-cyan-500/50 outline-none transition-all"
             >
               <option value="tenengrad_adaptive">Tenengrad — Adaptive</option>
+              <option value="surface_inference">Surface Inference Experimental</option>
               <option value="laplacian">Modified Laplacian</option>
               <option value="tenengrad">Tenengrad (Sobel)</option>
               <option value="wav1">WAV1 (Wavelet Sum)</option>
@@ -442,6 +455,99 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
             </div>
           )}
 
+          {selectedMethod === 'surface_inference' && (
+            <div className="flex flex-col gap-3 min-w-[280px] max-w-[360px]">
+              <div className="flex items-center justify-between ml-1">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Evidence Radius
+                </label>
+                <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">
+                  {surfaceSupportRadiusUm.toFixed(0)} um
+                </span>
+              </div>
+              <input
+                type="range"
+                min={40} max={220} step={10}
+                value={surfaceSupportRadiusUm}
+                onChange={(e) => setSurfaceSupportRadiusUm(parseFloat(e.target.value))}
+                className="w-full accent-emerald-500"
+              />
+
+              <div className="flex items-center justify-between ml-1">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Surface Regularization
+                </label>
+                <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">
+                  {surfaceRegularizationUm.toFixed(0)} um
+                </span>
+              </div>
+              <input
+                type="range"
+                min={40} max={300} step={10}
+                value={surfaceRegularizationUm}
+                onChange={(e) => setSurfaceRegularizationUm(parseFloat(e.target.value))}
+                className="w-full accent-emerald-500"
+              />
+
+              <div className="flex items-center justify-between ml-1">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Void Sensitivity
+                </label>
+                <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">
+                  {surfaceVoidSensitivity.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.10} max={0.80} step={0.05}
+                value={surfaceVoidSensitivity}
+                onChange={(e) => setSurfaceVoidSensitivity(parseFloat(e.target.value))}
+                className="w-full accent-emerald-500"
+              />
+
+              <div className="flex items-center justify-between ml-1">
+                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                  Z Evidence Smoothing
+                </label>
+                <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">
+                  sigma {surfaceZSmoothing.toFixed(1)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0} max={3.0} step={0.25}
+                value={surfaceZSmoothing}
+                onChange={(e) => setSurfaceZSmoothing(parseFloat(e.target.value))}
+                className="w-full accent-emerald-500"
+              />
+
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => {
+                    setSurfaceSupportRadiusUm(140);
+                    setSurfaceRegularizationUm(180);
+                    setSurfaceVoidSensitivity(0.35);
+                    setSurfaceZSmoothing(1.0);
+                  }}
+                  className="flex-1 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border bg-emerald-500 text-slate-950 border-emerald-400 hover:bg-emerald-400 transition-all"
+                >
+                  Balanced
+                </button>
+                <button
+                  onClick={() => {
+                    setSurfaceSupportRadiusUm(180);
+                    setSurfaceRegularizationUm(240);
+                    setSurfaceVoidSensitivity(0.45);
+                    setSurfaceZSmoothing(1.5);
+                  }}
+                  className="flex-1 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border bg-slate-800 text-slate-400 border-slate-700 hover:text-white transition-all"
+                >
+                  Strict
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex gap-2 mt-auto">
             <button 
               onClick={handleAnalyzeAll}
@@ -538,6 +644,10 @@ const DepthLab: React.FC<Props> = ({ results, capturedImages, onTriggerDepth, on
                          bimodalMinSeparation,
                          bimodalMinDynamicRange,
                          zSmoothSigma,
+                         surfaceSupportRadiusUm,
+                         surfaceRegularizationUm,
+                         surfaceVoidSensitivity,
+                         surfaceZSmoothing,
                        )}
                        className="px-3 py-1 bg-cyan-500 text-slate-900 rounded-full text-[9px] font-black uppercase border border-cyan-500/20 flex items-center gap-2 hover:bg-cyan-400 transition-all"
                      >
